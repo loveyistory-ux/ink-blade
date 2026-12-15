@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>墨刃 · 3D 水墨武侠 1V1 战斗原型</title>
+  </head>
+  <body>
+    <div id="app">
+      <div id="viewport"></div>
+
+      <div class="ink-hud" id="ink-hud">
+        <!-- 振刀成功 / 破防 边缘水墨暗角瞬闪（绝不遮挡画面中央角色） -->
+        <div class="impact-vignette" id="impact-vignette" aria-hidden="true"></div>
+
+        <!-- 顶部核心战斗栏：双方血量 / 体力 / 架势 / 计时器 / 比分 -->
+        <header class="combat-topbar">
+          <!-- 左侧：玩家（墨客） -->
+          <section class="fighter-panel fighter-player">
+            <div class="fighter-head">
+              <div class="fighter-name">
+                <span class="seal-mini">墨</span>
+                <span id="name-player">墨客</span>
+                <span class="phase-tag" id="player-phase-tag">待机</span>
+              </div>
+              <div class="round-pips" id="player-pips">
+                <span class="pip"></span>
+                <span class="pip"></span>
+              </div>
+            </div>
+            <div class="bar-group">
+              <div class="bar-track bar-hp">
+                <div class="bar-lag" id="lag-player-hp" style="width: 100%"></div>
+                <div class="bar-fill fill-hp-player" id="bar-player-hp" style="width: 100%"></div>
+                <span class="bar-label">生命 <b id="val-player-hp">100</b></span>
+              </div>
+              <div class="sub-bars">
+                <div class="bar-track bar-sm">
+                  <div class="bar-fill fill-stamina" id="bar-player-stamina" style="width: 100%"></div>
+                  <span class="bar-label">体力 <b id="val-player-stamina">100</b></span>
+                </div>
+                <div class="bar-track bar-sm">
+                  <div class="bar-fill fill-posture" id="bar-player-posture" style="width: 100%"></div>
+                  <span class="bar-label">架势 <b id="val-player-posture">100</b></span>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- 中央：回合、比分与倒计时 -->
+          <section class="match-center">
+            <div class="match-round" id="match-round">第一回合</div>
+            <div class="match-score-row">
+              <span class="score-num" id="score-player">0</span>
+              <span class="timer-box" id="match-timer">99</span>
+              <span class="score-num" id="score-opponent">0</span>
+            </div>
+            <div class="bot-mode-bar" id="bot-mode-bar">
+              <button type="button" class="mode-btn is-active" data-mode="duel">1 实战AI</button>
+              <button type="button" class="mode-btn" data-mode="blockDummy">2 格挡桩</button>
+              <button type="button" class="mode-btn" data-mode="blueDummy">3 蓝攻桩</button>
+              <button type="button" class="mode-btn" data-mode="parryDummy">4 振刀桩</button>
+              <button type="button" class="mode-btn" data-mode="idle">0 待机</button>
+              <button type="button" class="mode-btn mode-pvp-btn" id="btn-open-pvp">联机 1V1</button>
+            </div>
+            <div class="online-room-strip is-hidden" id="online-room-strip">
+              <span id="online-room-badge">房间 ----</span>
+              <span id="online-rtt-badge">延迟 -- ms</span>
+              <button type="button" class="mode-btn" id="btn-leave-pvp">返回本地</button>
+            </div>
+          </section>
+
+          <!-- 右侧：对手（霜刃） -->
+          <section class="fighter-panel fighter-opponent">
+            <div class="fighter-head">
+              <div class="round-pips" id="opponent-pips">
+                <span class="pip"></span>
+                <span class="pip"></span>
+              </div>
+              <div class="fighter-name">
+                <span class="phase-tag" id="opponent-phase-tag">待机</span>
+                <span id="name-opponent">霜刃</span>
+                <span class="seal-mini seal-opp">霜</span>
+              </div>
+            </div>
+            <div class="bar-group">
+              <div class="bar-track bar-hp">
+                <div class="bar-lag" id="lag-opponent-hp" style="width: 100%"></div>
+                <div class="bar-fill fill-hp-opp" id="bar-opponent-hp" style="width: 100%"></div>
+                <span class="bar-label">生命 <b id="val-opponent-hp">100</b></span>
+              </div>
+              <div class="sub-bars">
+                <div class="bar-track bar-sm">
+                  <div class="bar-fill fill-stamina" id="bar-opponent-stamina" style="width: 100%"></div>
+                  <span class="bar-label">体力 <b id="val-opponent-stamina">100</b></span>
+                </div>
+                <div class="bar-track bar-sm">
+                  <div class="bar-fill fill-posture" id="bar-opponent-posture" style="width: 100%"></div>
+                  <span class="bar-label">架势 <b id="val-opponent-posture">100</b></span>
+                </div>
+              </div>
+            </div>
+          </section>
+        </header>
+
+        <!-- 左下角极简状态与遥测（F1 开关） -->
+        <aside class="hud-telemetry-corner">
+          <div class="status-pills">
+            <span class="status-pill" id="pill-camera">视角：锁定对手</span>
+            <span class="status-pill" id="pill-pointer">鼠标：拖拽 / 点击锁定</span>
+            <span class="status-pill" id="pill-audio">音效：开 (M)</span>
+          </div>
+          <div class="telemetry-panel" id="telemetry-panel">
+            <div class="telemetry-row"><span>帧率</span><strong id="metric-fps">--</strong></div>
+            <div class="telemetry-row"><span>距对手</span><strong id="metric-dist">11.00 m</strong></div>
+            <div class="telemetry-row"><span>最近判定</span><strong id="metric-last-event">等待交锋</strong></div>
+          </div>
+        </aside>
+
+        <!-- 中央开局/回合提示 -->
+        <div class="round-banner is-hidden" id="round-banner">
+          <div class="round-banner-title" id="round-banner-title">第一回合</div>
+          <div class="round-banner-sub" id="round-banner-sub">执剑以待 · 交锋即启</div>
+        </div>
+
+        <!-- 攻防克制即时提示（振刀成功 / 破防 / 蓝攻破格挡 / 白攻断振刀） -->
+        <div class="combat-callout is-hidden" id="combat-callout">振刀成功！</div>
+
+        <!-- 断线暂停提示条 -->
+        <div class="disconnect-banner is-hidden" id="disconnect-banner">
+          对手已断线，等待重连…
+        </div>
+
+        <!-- 联机 1V1 房间面板（极简水墨风格） -->
+        <div class="pvp-modal is-hidden" id="pvp-modal">
+          <div class="pvp-card">
+            <div class="pvp-header">
+              <div class="pvp-title-wrap">
+                <span class="seal-mini">战</span>
+                <h3>在线 1V1 擂台（服务器权威判定）</h3>
+              </div>
+              <button type="button" class="pvp-close-btn" id="btn-close-pvp">关闭</button>
+            </div>
+
+            <div class="pvp-form" id="pvp-form">
+              <label class="pvp-field">
+                <span>侠客昵称</span>
+                <input type="text" id="input-player-name" maxlength="14" placeholder="输入昵称" />
+              </label>
+              <label class="pvp-field">
+                <span>服务端地址</span>
+                <input type="text" id="input-ws-url" placeholder="ws://127.0.0.1:8787" />
+              </label>
+
+              <div class="pvp-actions-row">
+                <button type="button" class="rematch-btn pvp-primary" id="btn-quick-match">快速匹配 1V1</button>
+                <button type="button" class="pvp-secondary-btn" id="btn-create-room">创建房间</button>
+              </div>
+
+              <div class="pvp-join-row">
+                <input
+                  type="text"
+                  id="input-room-code"
+                  maxlength="6"
+                  placeholder="输入 4 位房间号（如 M7K2）"
+                />
+                <button type="button" class="pvp-secondary-btn" id="btn-join-room">加入房间</button>
+              </div>
+            </div>
+
+            <div class="pvp-waiting is-hidden" id="pvp-waiting">
+              <div class="pvp-code-box">
+                <span>房间号</span>
+                <strong id="pvp-room-code-display">----</strong>
+              </div>
+              <div class="pvp-seat-list" id="pvp-seat-list"></div>
+              <div class="pvp-actions-row">
+                <button type="button" class="pvp-secondary-btn" id="btn-leave-waiting">退出房间</button>
+              </div>
+            </div>
+
+            <div class="pvp-status-msg" id="pvp-status-msg">点击「快速匹配」或「创建 / 加入房间」即可进入服务器权威 1V1 对战</div>
+            <div class="pvp-error-msg is-hidden" id="pvp-error-msg"></div>
+          </div>
+        </div>
+
+        <!-- 胜负结算界面 -->
+        <div class="match-overlay is-hidden" id="match-overlay">
+          <div class="match-card">
+            <div class="match-seal" aria-hidden="true">胜</div>
+            <h2 class="match-winner-title" id="overlay-title">胜负已分</h2>
+            <p class="match-winner-sub" id="overlay-sub">最终比分 2 : 0</p>
+            <button type="button" class="rematch-btn" id="btn-rematch">再来一局 (Enter)</button>
+          </div>
+        </div>
+
+        <!-- 底部提示与键位栏 -->
+        <div class="hud-bottom">
+          <div class="pointer-banner" id="pointer-banner">
+            点击擂台锁定鼠标视角（左键白攻 / 按住右键蓝霸体），或直接使用 J / K 键出招
+          </div>
+
+          <footer class="controls-bar">
+            <div class="ctrl-item"><kbd>WASD</kbd><span>移动</span></div>
+            <div class="ctrl-item"><kbd>Shift</kbd><span>冲刺</span></div>
+            <div class="ctrl-item"><kbd>Space</kbd><span>闪避</span></div>
+            <div class="ctrl-item"><kbd>左键 / J</kbd><span>三段白攻</span></div>
+            <div class="ctrl-item"><kbd>按住右键 / K</kbd><span>蓝霸体蓄力</span></div>
+            <div class="ctrl-item"><kbd>F</kbd><span>红振刀</span></div>
+            <div class="ctrl-item"><kbd>按住 G</kbd><span>普通格挡</span></div>
+            <div class="ctrl-item"><kbd>Tab / Q</kbd><span>锁定</span></div>
+            <div class="ctrl-item"><kbd>R</kbd><span>重开</span></div>
+          </footer>
+        </div>
+      </div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
