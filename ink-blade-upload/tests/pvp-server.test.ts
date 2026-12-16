@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
 import { PvpServer } from '../server/PvpServer';
+import { GAME_CONFIG } from '../src/config/gameConfig';
 import type { ClientMessage, ServerMessage } from '../src/net/protocol';
 import { SnapshotBuffer } from '../src/net/SnapshotBuffer';
 import {
@@ -184,7 +185,9 @@ describe('第四阶段：在线 1V1 WebSocket 服务器权威判定、延迟补�
       (m): m is Extract<ServerMessage, { type: 'snapshot' }> =>
         m.type === 'snapshot' && m.snapshot.fighters.opponent.health < 100
     );
-    expect(hitSnap.snapshot.fighters.opponent.health).toBe(90);
+    expect(hitSnap.snapshot.fighters.opponent.health).toBe(
+      100 - GAME_CONFIG.combat.attacks.lightAttack1.damage
+    );
     expect(hitSnap.ackSequence.player).toBe(2);
   });
 
@@ -283,8 +286,8 @@ describe('第四阶段：在线 1V1 WebSocket 服务器权威判定、延迟补�
 
     // 无补偿时，P2 在前摇期间冲刺后退离开 3.08m 射程 -> 挥空（满血 100）
     expect(runScenario(0, false)).toBe(100);
-    // 开启 8 tick (133ms <= 150ms 上限) 合理延迟补偿 -> 命中历史位置（扣 10 血至 90）
-    expect(runScenario(8, false)).toBe(90);
+    // 开启 8 tick (133ms <= 150ms 上限) 合理延迟补偿 -> 命中历史位置
+    expect(runScenario(8, false)).toBe(100 - GAME_CONFIG.combat.attacks.lightAttack1.damage);
     // 防守方主动按 Space 闪避时，延迟补偿绝不把闪避中的防守方拉回挨打 -> 依然满血 100
     expect(runScenario(8, true)).toBe(100);
     // 验证最大补偿上限严格截断在 MAX_LAG_COMP_TICKS (9 tick = 150ms)

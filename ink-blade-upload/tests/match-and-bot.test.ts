@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { GAME_CONFIG } from '../src/config/gameConfig';
 import type { CombatEvent } from '../src/core/types';
 import { createNeutralInput, WorldSimulation } from '../src/simulation/WorldSimulation';
 
@@ -16,11 +17,11 @@ describe('比赛流程、胜负判定与人机攻防循环测试', () => {
     const snap1 = sim.getSnapshot();
     snap1.fighters.player.position = { x: 0, z: 0.9 };
     snap1.fighters.opponent.position = { x: 0, z: -0.9 };
-    snap1.fighters.opponent.health = 10;
+    snap1.fighters.opponent.health = GAME_CONFIG.combat.attacks.lightAttack1.damage;
 
     sim.setInput('player', { ...createNeutralInput(Math.PI), lightAttackPressed: true });
     sim.step();
-    for (let i = 0; i < 15; i++) sim.step();
+    for (let i = 0; i < 18; i++) sim.step();
 
     expect(sim.getSnapshot().fighters.opponent.health).toBe(0);
     expect(sim.getSnapshot().fighters.opponent.combatPhase).toBe('defeated');
@@ -37,11 +38,11 @@ describe('比赛流程、胜负判定与人机攻防循环测试', () => {
     const snap2 = sim.getSnapshot();
     snap2.fighters.player.position = { x: 0, z: 0.9 };
     snap2.fighters.opponent.position = { x: 0, z: -0.9 };
-    snap2.fighters.opponent.health = 10;
+    snap2.fighters.opponent.health = GAME_CONFIG.combat.attacks.lightAttack1.damage;
 
     sim.setInput('player', { ...createNeutralInput(Math.PI), lightAttackPressed: true });
     sim.step();
-    for (let i = 0; i < 15; i++) sim.step();
+    for (let i = 0; i < 18; i++) sim.step();
 
     expect(sim.getSnapshot().match.phase).toBe('matchOver');
     expect(sim.getSnapshot().match.scores).toEqual({ player: 2, opponent: 0 });

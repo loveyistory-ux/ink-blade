@@ -59,20 +59,20 @@ describe('核心战斗机制：红蓝白克制与三段自由连招', () => {
     sim2.step();
     executedAttacks.push(sim2.getSnapshot().fighters.player.combatPhase);
 
-    // 推进至第 1 段连招窗开启（0.25s = 15 tick）后点第 2 段
+    // 推进至第 1 段连招窗开启（0.26s = 16 tick）后点第 2 段
     for (let i = 0; i < 16; i++) sim2.step();
     sim2.setInput('player', { ...createNeutralInput(Math.PI), lightAttackPressed: true });
     sim2.step();
     executedAttacks.push(sim2.getSnapshot().fighters.player.combatPhase);
 
-    // 推进至第 2 段连招窗开启（15 tick）后点第 3 段
-    for (let i = 0; i < 16; i++) sim2.step();
+    // 推进至第 2 段连招窗开启（0.34s = 21 tick）后点第 3 段
+    for (let i = 0; i < 21; i++) sim2.step();
     sim2.setInput('player', { ...createNeutralInput(Math.PI), lightAttackPressed: true });
     sim2.step();
     executedAttacks.push(sim2.getSnapshot().fighters.player.combatPhase);
 
     // 跑完第 3 段动作
-    for (let i = 0; i < 45; i++) sim2.step();
+    for (let i = 0; i < 50; i++) sim2.step();
 
     expect(executedAttacks).toEqual(['lightAttack1', 'lightAttack2', 'lightAttack3']);
     const expectedTotal =
@@ -119,17 +119,20 @@ describe('核心战斗机制：红蓝白克制与三段自由连招', () => {
     expect(dodgeCancelSnap.fighters.player.combatPhase).toBe('dodge');
     expect(dodgeCancelSnap.events.some((e) => e.type === 'chargeCancel')).toBe(true);
 
-    // B. 验证蓝色霸体严格压制白色普通攻击（白攻打到蓝霸体上不能打断蓝攻，蓝攻顺势打进白攻硬直）
+    // B. 验证蓝色霸体严格压制白色普通攻击（对手先出白攻打到已起霸体的蓝攻上不能打断蓝攻，蓝攻顺势压制白攻）
     const clashSim = setupDuelSim(2.0);
-    // 玩家按住蓄力 22 tick (0.37s > 0.32s)
+    // 玩家按住蓄力 22 tick (0.37s > 0.32s)，对手在第 18 tick 先手白攻（将于第 30 tick 命中玩家蓝霸体）
     for (let i = 0; i < 22; i++) {
       clashSim.setInput('player', { ...createNeutralInput(Math.PI), heavyAttackHeld: true });
-      clashSim.setInput('opponent', createNeutralInput(0));
+      clashSim.setInput('opponent', {
+        ...createNeutralInput(0),
+        lightAttackPressed: i === 18,
+      });
       clashSim.step();
     }
-    // 玩家松手释放蓝霸体，同时对手出白色普通攻击对拼
+    // 玩家松手释放蓝霸体（将在 ~12 tick 后命中），期间对手白攻先碰上玩家蓝霸体但绝不能打断蓝攻
     clashSim.setInput('player', createNeutralInput(Math.PI));
-    clashSim.setInput('opponent', { ...createNeutralInput(0), lightAttackPressed: true });
+    clashSim.setInput('opponent', createNeutralInput(0));
     clashSim.step();
     expect(clashSim.getSnapshot().fighters.player.combatPhase).toBe('heavyRelease');
     expect(clashSim.getSnapshot().fighters.player.hasHyperArmor).toBe(true);
@@ -244,14 +247,18 @@ describe('核心战斗机制：红蓝白克制与三段自由连招', () => {
   });
 
   it('同帧反向对拼（对手蓝霸体 vs 玩家白攻）以及攻击距离/角度外不误判命中', () => {
-    // 1. 反向对拼：对手蓝霸体释放，玩家同帧白攻 -> 必须依然是对手蓝霸体压制玩家
+    // 1. 反向对拼：对手蓝霸体蓄力并释放，玩家抢先出白攻打中对手蓝霸体 -> 仍由对手蓝霸体压制玩家
     const sim = setupDuelSim(1.95);
     for (let i = 0; i < 22; i++) {
       sim.setInput('opponent', { ...createNeutralInput(0), heavyAttackHeld: true });
+      sim.setInput('player', {
+        ...createNeutralInput(Math.PI),
+        lightAttackPressed: i === 18,
+      });
       sim.step();
     }
     sim.setInput('opponent', createNeutralInput(0));
-    sim.setInput('player', { ...createNeutralInput(Math.PI), lightAttackPressed: true });
+    sim.setInput('player', createNeutralInput(Math.PI));
     sim.step();
 
     const events: CombatEvent[] = [];
