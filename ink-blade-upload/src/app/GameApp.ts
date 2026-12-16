@@ -4,6 +4,12 @@
 
 import { CameraController, type CameraPose } from '../camera/CameraController';
 import { GAME_CONFIG } from '../config/gameConfig';
+import {
+  cloneUserSettings,
+  loadUserSettings,
+  saveUserSettings,
+  type UserSettings,
+} from '../config/keybindings';
 import { FixedTimestepLoop } from '../core/fixedLoop';
 import { lerp } from '../core/math';
 import type {
@@ -34,6 +40,7 @@ export interface InkBladeDebugHandle {
   setLockOn: (enabled: boolean) => void;
   setBotMode: (mode: BotMode) => void;
   injectMouseDelta: (dx: number, dy: number) => void;
+  getSettings: () => UserSettings;
   reset: () => void;
 }
 
@@ -67,15 +74,18 @@ export class GameApp {
 
   private lastOnlineSnapshot: WorldSnapshot | null = null;
   private lastRenderedServerTick = 0;
+  private userSettings: UserSettings;
 
   constructor(container: HTMLElement) {
     this.container = container;
+    this.userSettings = loadUserSettings();
     this.simulation = new WorldSimulation({ botMode: 'duel' });
     this.fixedLoop = new FixedTimestepLoop();
     this.onlineSendLoop = new FixedTimestepLoop();
 
     const initialPlayer = this.simulation.getSnapshot().fighters.player;
     this.cameraController = new CameraController(initialPlayer.position);
+    this.cameraController.setSensitivityScale(this.userSettings.mouseSensitivity);
     this.renderer = new WorldRenderer(container);
     this.audio = new AudioController();
 
@@ -104,35 +114,47 @@ export class GameApp {
       onOnlineJoinRoom: (url, name, code) => this.onlineClient.joinRoom(url, name, code),
       onOnlineQuickMatch: (url, name) => this.onlineClient.quickMatch(url, name),
       onOnlineLeaveRoom: () => this.onlineClient.leaveRoom(),
+      onSettingsChange: (next) => this.applyUserSettings(next),
+      onSettingsModalToggle: (open) => {
+        this.input.setInputSuspended(open);
+        if (open) {
+          this.input.releasePointerLock();
+        }
+      },
     });
 
-    this.input = new InputManager(this.renderer.getDomElement(), {
-      onLockToggle: (lockedOn) => this.hud.setLockOn(lockedOn),
-      onPointerLockChange: (pointerLocked) => this.hud.setPointerLocked(pointerLocked),
-      onResetRequested: () => {
-        if (!this.onlineClient.isInActiveRoom()) {
-          this.resetMatch();
-        }
+    this.input = new InputManager(
+      this.renderer.getDomElement(),
+      {
+        onLockToggle: (lockedOn) => this.hud.setLockOn(lockedOn),
+        onPointerLockChange: (pointerLocked) => this.hud.setPointerLocked(pointerLocked),
+        onResetRequested: () => {
+          if (!this.onlineClient.isInActiveRoom()) {
+            this.resetMatch();
+          }
+        },
+        onDebugToggleRequested: () => this.hud.toggleTelemetry(),
+        onBotModeChange: (mode) => {
+          if (!this.onlineClient.isInActiveRoom()) {
+            this.setBotMode(mode);
+          }
+        },
+        onRematchRequested: () => {
+          const snap = this.getActiveSnapshot();
+          if (snap.match.phase === 'matchOver') {
+            this.handleRematchOrReset();
+          }
+        },
+        onMuteToggleRequested: () => {
+          const muted = this.audio.toggleMute();
+          this.hud.setAudioMuted(muted);
+        },
+        onUserInteraction: () => this.audio.unlock(),
       },
-      onDebugToggleRequested: () => this.hud.toggleTelemetry(),
-      onBotModeChange: (mode) => {
-        if (!this.onlineClient.isInActiveRoom()) {
-          this.setBotMode(mode);
-        }
-      },
-      onRematchRequested: () => {
-        const snap = this.getActiveSnapshot();
-        if (snap.match.phase === 'matchOver') {
-          this.handleRematchOrReset();
-        }
-      },
-      onMuteToggleRequested: () => {
-        const muted = this.audio.toggleMute();
-        this.hud.setAudioMuted(muted);
-      },
-      onUserInteraction: () => this.audio.unlock(),
-    });
+      this.userSettings.bindings
+    );
 
+    this.hud.setSettings(this.userSettings);
     this.input.setLockedOn(true);
     this.hud.setLockOn(true);
     this.hud.setPointerLocked(false);
@@ -141,6 +163,14 @@ export class GameApp {
 
     window.addEventListener('resize', this.handleResize);
     this.exposeDebugHandle();
+  }
+
+  private applyUserSettings(next: UserSettings): void {
+    this.userSettings = cloneUserSettings(next);
+    saveUserSettings(this.userSettings);
+    this.input.setBindings(this.userSettings.bindings);
+    this.cameraController.setSensitivityScale(this.userSettings.mouseSensitivity);
+    this.hud.applySettingsToHud(this.userSettings);
   }
 
   private getActiveSnapshot(): WorldSnapshot {
@@ -182,6 +212,7 @@ export class GameApp {
       setLockOn: (enabled: boolean) => this.input.setLockedOn(enabled),
       setBotMode: (mode: BotMode) => this.setBotMode(mode),
       injectMouseDelta: (dx: number, dy: number) => this.input.injectMouseDelta(dx, dy),
+      getSettings: () => cloneUserSettings(this.userSettings),
       reset: () => this.resetMatch(),
     };
   }
