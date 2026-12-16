@@ -105,6 +105,8 @@ export interface FighterState {
   comboQueued: boolean;
   /** 闪避冷却剩余时间 (秒) */
   dodgeCooldown: number;
+  /** 是否处于闪避无敌帧窗口（严格独立于普通受击硬直与破防受击保护） */
+  isDodgeInvincible: boolean;
   /** 闪避移动方向（单位向量） */
   dodgeDir: Vec2XZ;
   /** 击退/前踏位移方向（单位向量） */
