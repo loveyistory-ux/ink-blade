@@ -62,10 +62,12 @@
               <button type="button" class="mode-btn" data-mode="parryDummy">4 振刀桩</button>
               <button type="button" class="mode-btn" data-mode="idle">0 待机</button>
               <button type="button" class="mode-btn mode-pvp-btn" id="btn-open-pvp">联机 1V1</button>
+              <button type="button" class="mode-btn mode-settings-btn" id="btn-open-settings">⚙ 设置</button>
             </div>
             <div class="online-room-strip is-hidden" id="online-room-strip">
               <span id="online-room-badge">房间 ----</span>
               <span id="online-rtt-badge">延迟 -- ms</span>
+              <button type="button" class="mode-btn mode-settings-btn" id="btn-open-settings-online">⚙ 设置</button>
               <button type="button" class="mode-btn" id="btn-leave-pvp">返回本地</button>
             </div>
           </section>
@@ -184,6 +186,63 @@
           </div>
         </div>
 
+        <!-- 键位与操作设置面板（水墨风格，支持鼠标侧键与永劫无间预设） -->
+        <div class="pvp-modal is-hidden" id="settings-modal">
+          <div class="pvp-card settings-card">
+            <div class="pvp-header">
+              <div class="pvp-title-wrap">
+                <span class="seal-mini seal-settings">设</span>
+                <h3>键位与操作设置</h3>
+              </div>
+              <button type="button" class="pvp-close-btn" id="btn-close-settings">关闭</button>
+            </div>
+
+            <div class="settings-section">
+              <div class="settings-section-title">快捷键位方案</div>
+              <div class="settings-presets">
+                <button type="button" class="preset-btn" id="btn-preset-default">
+                  <strong>默认键位</strong>
+                  <span>F 振刀 / G 格挡</span>
+                </button>
+                <button type="button" class="preset-btn" id="btn-preset-naraka">
+                  <strong>永劫侧键方案</strong>
+                  <span>侧键2 振刀 / 侧键1 格挡</span>
+                </button>
+              </div>
+              <p class="settings-tip">提示：点击下方任意键位即可录入键盘或鼠标侧键（若两枚侧键上下手感相反，再按对应侧键会自动互换）。</p>
+            </div>
+
+            <div class="settings-section">
+              <div class="sens-row">
+                <label for="input-mouse-sens">鼠标视角灵敏度</label>
+                <div class="sens-control">
+                  <input type="range" id="input-mouse-sens" min="0.3" max="2.5" step="0.05" value="1.0" />
+                  <strong id="val-mouse-sens">1.00x</strong>
+                </div>
+              </div>
+            </div>
+
+            <div class="settings-section">
+              <div class="settings-section-title">战斗键位</div>
+              <div class="binding-grid" id="settings-combat-list"></div>
+            </div>
+
+            <div class="settings-section">
+              <div class="settings-section-title">移动与视角</div>
+              <div class="binding-grid" id="settings-movement-list"></div>
+            </div>
+
+            <div class="settings-feedback" id="settings-feedback">
+              已自动拦截鼠标侧键的浏览器前进/后退行为，设置将保存在本机浏览器。
+            </div>
+
+            <div class="settings-footer">
+              <button type="button" class="pvp-secondary-btn settings-reset-btn" id="btn-reset-settings">恢复默认</button>
+              <button type="button" class="rematch-btn pvp-primary" id="btn-save-close-settings">完成</button>
+            </div>
+          </div>
+        </div>
+
         <!-- 胜负结算界面 -->
         <div class="match-overlay is-hidden" id="match-overlay">
           <div class="match-card">
@@ -201,14 +260,14 @@
           </div>
 
           <footer class="controls-bar">
-            <div class="ctrl-item"><kbd>WASD</kbd><span>移动</span></div>
-            <div class="ctrl-item"><kbd>Shift</kbd><span>冲刺</span></div>
-            <div class="ctrl-item"><kbd>Space</kbd><span>闪避</span></div>
-            <div class="ctrl-item"><kbd>左键 / J</kbd><span>三段白攻</span></div>
-            <div class="ctrl-item"><kbd>按住右键 / K</kbd><span>蓝霸体蓄力</span></div>
-            <div class="ctrl-item"><kbd>F</kbd><span>红振刀</span></div>
-            <div class="ctrl-item"><kbd>按住 G</kbd><span>普通格挡</span></div>
-            <div class="ctrl-item"><kbd>Tab / Q</kbd><span>锁定</span></div>
+            <div class="ctrl-item"><kbd id="kbd-move">WASD</kbd><span>移动</span></div>
+            <div class="ctrl-item"><kbd id="kbd-sprint">Shift</kbd><span>冲刺</span></div>
+            <div class="ctrl-item"><kbd id="kbd-dodge">Space</kbd><span>闪避</span></div>
+            <div class="ctrl-item"><kbd id="kbd-light">左键 / J</kbd><span>三段白攻</span></div>
+            <div class="ctrl-item"><kbd id="kbd-heavy">按住右键 / K</kbd><span>蓝霸体蓄力</span></div>
+            <div class="ctrl-item"><kbd id="kbd-parry">F</kbd><span>红振刀</span></div>
+            <div class="ctrl-item"><kbd id="kbd-block">按住 G</kbd><span>普通格挡</span></div>
+            <div class="ctrl-item"><kbd id="kbd-lock">Tab / Q</kbd><span>锁定</span></div>
             <div class="ctrl-item"><kbd>R</kbd><span>重开</span></div>
           </footer>
         </div>
