@@ -32,6 +32,8 @@ export interface AttackFrameSpec {
   lungeDistance: number;
   /** 命中击退距离 (米) */
   hitKnockback: number;
+  /** 出招体力消耗（攻击起手统一扣除一次，命中/格挡/落空均生效） */
+  staminaCost: number;
   /** 是否具备蓝色霸体 */
   hasHyperArmor: boolean;
 }
@@ -151,21 +153,38 @@ export const GAME_CONFIG = {
       successSelfPostureDamage: 0,
     },
 
-    /** 蓝色霸体蓄力参数（GAME_DESIGN.md 3.2） */
+    /** 蓝色霸体蓄力参数（V1.1 拆分霸体生效与最低释放时间） */
     heavyCharge: {
-      /** 达到可释放蓝霸体的最短蓄力时长 (秒) */
+      /** 蓄力达到该时长后即获得蓝色霸体，可硬顶白攻反制 (秒) */
+      hyperArmorStartSec: 0.18,
+      /** 达到可释放蓝霸体攻击的最短蓄力时长 (秒) */
       minReleaseSec: 0.32,
       /** 最长蓄力时长，蓄满自动释放 (秒) */
       maxChargeSec: 1.15,
-      /** 蓄力就绪后白攻打中时的蓝霸体换血伤害系数（蓝霸体硬顶减伤，绝不被打断） */
+      /** 霸体期间受白攻换血伤害系数（霸体不等于无敌，仍承受减伤换血但绝不被打断） */
       hyperArmorTradeDamageScale: 0.5,
+    },
+
+    /** 出招辅助转向配置（限制单次起手最大转向角，避免瞬间 180° 锁定破坏侧向走位价值） */
+    attackAssist: {
+      whiteAssistRange: 3.8,
+      blueAssistRange: 4.4,
+      parryAssistRange: 5.0,
+      /** 白攻起手单次最大辅助转向角（45°），既保留轻度锁敌又不抵消侧移绕背 */
+      whiteMaxTurnRad: (45 * Math.PI) / 180,
+      /** 蓝攻起手单次最大辅助转向角（55°） */
+      blueMaxTurnRad: (55 * Math.PI) / 180,
+      /** 振刀起手单次最大辅助转向角（80°） */
+      parryMaxTurnRad: (80 * Math.PI) / 180,
     },
 
     /** 动作输入预缓存窗口 (秒)：在收招/硬直末段提前极短时间按键可流畅衔接，绝不导致自动连打 */
     inputBufferSec: 0.1,
 
-    /** 闪避参数（GAME_DESIGN.md 7） */
+    /** 闪避参数（GAME_DESIGN.md 7 + V1.1 闪避无敌帧） */
     dodge: {
+      /** 闪避启动后前 0.14s 获得无敌帧（免疫普通攻击伤害、硬直与击退，独立于破防保护） */
+      invincibleSec: 0.14,
       /** 快速位移时长 (秒) */
       moveSec: 0.22,
       /** 动作后摇 (秒) */
@@ -184,60 +203,66 @@ export const GAME_CONFIG = {
       guardBreakSec: 0.09,
     },
 
-    /** 首期武器「长剑」各招式独立帧数据（GAME_DESIGN.md 3.1 & 3.2） */
+    /** 首期武器「长剑」各招式独立帧数据（V1.1 平衡调整版） */
     attacks: {
       lightAttack1: {
         id: 'lightAttack1',
         tier: 'white',
-        startupSec: 0.14,
+        startupSec: 0.2,
         activeSec: 0.1,
         recoverySec: 0.24,
-        comboWindowStartSec: 0.23,
-        comboWindowEndSec: 0.62,
+        // 白1 0.20s 命中 + 0.27s 硬直 = 0.47s；0.26s 起接白2(0.18s前摇)于 0.44s 命中，保留可靠白1→白2真连
+        comboWindowStartSec: 0.26,
+        comboWindowEndSec: 0.68,
         range: 2.6,
-        arcHalfAngle: (78 * Math.PI) / 180,
-        damage: 10,
-        blockedDamage: 2,
+        arcHalfAngle: (58 * Math.PI) / 180,
+        damage: 7,
+        blockedDamage: 1.5,
         blockPostureDamage: 15, // GAME_DESIGN.md 5.2
-        hitstunSec: 0.31,
+        hitstunSec: 0.27,
         lungeDistance: 0.55,
         hitKnockback: 0.36,
+        staminaCost: 6,
         hasHyperArmor: false,
       },
       lightAttack2: {
         id: 'lightAttack2',
         tier: 'white',
-        startupSec: 0.13,
+        startupSec: 0.18,
         activeSec: 0.1,
         recoverySec: 0.26,
-        comboWindowStartSec: 0.22,
-        comboWindowEndSec: 0.62,
+        // 白2 0.18s 命中 + 0.24s 硬直 = 0.42s；0.33s 起接白3(0.25s前摇)于 0.58s 命中，
+        // 连续时间逃生窗 0.16s（60Hz 实测精准 10 tick = 0.1667s），落在 0.15~0.18s 正中央
+        comboWindowStartSec: 0.33,
+        comboWindowEndSec: 0.72,
         range: 2.7,
-        arcHalfAngle: (82 * Math.PI) / 180,
-        damage: 12,
-        blockedDamage: 2.5,
+        arcHalfAngle: (62 * Math.PI) / 180,
+        damage: 8,
+        blockedDamage: 1.5,
         blockPostureDamage: 15,
-        hitstunSec: 0.33,
+        hitstunSec: 0.24,
         lungeDistance: 0.62,
         hitKnockback: 0.42,
+        staminaCost: 7,
         hasHyperArmor: false,
       },
       lightAttack3: {
         id: 'lightAttack3',
         tier: 'white',
-        startupSec: 0.17,
+        startupSec: 0.25,
         activeSec: 0.12,
         recoverySec: 0.34,
         comboWindowStartSec: 0,
         comboWindowEndSec: 0,
-        range: 3.2,
-        arcHalfAngle: (48 * Math.PI) / 180,
-        damage: 16,
-        blockedDamage: 3.5,
+        range: 3.1,
+        arcHalfAngle: (44 * Math.PI) / 180,
+        damage: 11,
+        blockedDamage: 2.5,
         blockPostureDamage: 18,
         hitstunSec: 0.38,
-        lungeDistance: 0.98,
+        lungeDistance: 0.92,
         hitKnockback: 0.76,
+        staminaCost: 10,
         hasHyperArmor: false,
       },
       heavyRelease: {
@@ -256,6 +281,7 @@ export const GAME_CONFIG = {
         hitstunSec: 0.48,
         lungeDistance: 1.4,
         hitKnockback: 1.15,
+        staminaCost: 0,
         hasHyperArmor: true,
       },
     } satisfies Record<'lightAttack1' | 'lightAttack2' | 'lightAttack3' | 'heavyRelease', AttackFrameSpec>,
