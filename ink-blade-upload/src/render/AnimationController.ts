@@ -63,8 +63,12 @@ export class AnimationController {
     let bladeHex = 0x000000;
     let bladeIntensity = 0;
     if (state.combatPhase === 'heavyCharge') {
-      bladeHex = state.chargeReady ? 0x52a8ff : 0x26629e;
-      bladeIntensity = state.chargeReady ? 1.55 + Math.sin(this.idleTime * 28) * 0.35 : 0.35 + state.chargeRatio * 0.65;
+      bladeHex = state.chargeReady ? 0x52a8ff : state.hasHyperArmor ? 0x3b86d6 : 0x26629e;
+      bladeIntensity = state.chargeReady
+        ? 1.55 + Math.sin(this.idleTime * 28) * 0.35
+        : state.hasHyperArmor
+          ? 1.15
+          : 0.35 + state.chargeRatio * 0.55;
     } else if (state.combatPhase === 'heavyRelease') {
       bladeHex = 0x5bb2ff;
       bladeIntensity = state.attackSubPhase === 'recovery' ? 0.55 : 1.75;
@@ -312,8 +316,10 @@ export class AnimationController {
     let wepZ = 0;
 
     if (phase === 'lightAttack1') {
-      // 第一段：基础横斩（清晰右引蓄势 -> 爆发平挥 -> 余势收剑）
-      const swing = this.swingCurve(p, 0.28, 0.52);
+      // 第一段：基础横斩（前摇与生效比例严格同步 GAME_CONFIG 帧数据）
+      const spec = GAME_CONFIG.combat.attacks.lightAttack1;
+      const total = spec.startupSec + spec.activeSec + spec.recoverySec;
+      const swing = this.swingCurve(p, spec.startupSec / total, (spec.startupSec + spec.activeSec) / total);
       pelvisY = 0.83;
       torsoX = 0.19;
       torsoY = swing * 0.78;
@@ -332,8 +338,10 @@ export class AnimationController {
       lShZ = 0.58;
       lElX = -0.92;
     } else if (phase === 'lightAttack2') {
-      // 第二段：反手斩击（从左侧迅疾反手回劈）
-      const swing = -this.swingCurve(p, 0.26, 0.5);
+      // 第二段：反手斩击（前摇与生效比例严格同步 GAME_CONFIG 帧数据）
+      const spec = GAME_CONFIG.combat.attacks.lightAttack2;
+      const total = spec.startupSec + spec.activeSec + spec.recoverySec;
+      const swing = -this.swingCurve(p, spec.startupSec / total, (spec.startupSec + spec.activeSec) / total);
       pelvisY = 0.82;
       torsoX = 0.21;
       torsoY = swing * 0.82;
@@ -352,13 +360,17 @@ export class AnimationController {
       lShZ = 0.48;
       lElX = -1.0;
     } else if (phase === 'lightAttack3') {
-      // 第三段：向前突刺（深伏蓄刺 -> 爆发全臂直刺穿透）
+      // 第三段：向前突刺（前摇 0.25s 蓄刺 -> 生效 0.12s 直刺 -> 后摇回收）
+      const spec = GAME_CONFIG.combat.attacks.lightAttack3;
+      const total = spec.startupSec + spec.activeSec + spec.recoverySec;
+      const windupEnd = spec.startupSec / total;
+      const activeEnd = (spec.startupSec + spec.activeSec) / total;
       const thrust =
-        p < 0.26
-          ? -0.45 * (p / 0.26)
-          : p < 0.48
-            ? -0.45 + Math.pow((p - 0.26) / 0.22, 0.6) * 1.55
-            : 1.1 - ((p - 0.48) / 0.52) * 0.5;
+        p < windupEnd
+          ? -0.45 * (p / windupEnd)
+          : p < activeEnd
+            ? -0.45 + Math.pow((p - windupEnd) / (activeEnd - windupEnd), 0.6) * 1.55
+            : 1.1 - ((p - activeEnd) / Math.max(0.01, 1 - activeEnd)) * 0.5;
       pelvisY = 0.78;
       torsoX = 0.26 + Math.max(0, thrust) * 0.24;
       torsoY = -0.44;
@@ -394,8 +406,10 @@ export class AnimationController {
       lShZ = 0.12;
       lElX = -1.02;
     } else if (phase === 'heavyRelease') {
-      // 蓝色霸体释放：大步跨前斜斩重劈，力道凌厉
-      const cleave = this.swingCurve(p, 0.25, 0.48);
+      // 蓝色霸体释放：前摇与生效比例严格同步 GAME_CONFIG 帧数据
+      const spec = GAME_CONFIG.combat.attacks.heavyRelease;
+      const total = spec.startupSec + spec.activeSec + spec.recoverySec;
+      const cleave = this.swingCurve(p, spec.startupSec / total, (spec.startupSec + spec.activeSec) / total);
       pelvisY = 0.79;
       torsoX = 0.34;
       torsoY = cleave * 0.88;
