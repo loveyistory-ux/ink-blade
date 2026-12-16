@@ -48,6 +48,7 @@ export class CameraController {
   private currentDistance: number;
   private currentFov: number;
   private currentShoulderOffset: number;
+  private sensitivityScale = 1.0;
 
   private pivot: Vec3;
   private position: Vec3;
@@ -145,7 +146,7 @@ export class CameraController {
       // 锁定状态下仍允许微调俯仰角，无输入时缓慢回归舒适对战俯角
       if (Math.abs(params.mouseDeltaY) > 0.01) {
         this.pitch = clamp(
-          this.pitch + params.mouseDeltaY * cfg.mouseSensitivityY,
+          this.pitch + params.mouseDeltaY * cfg.mouseSensitivityY * this.sensitivityScale,
           cfg.minPitch,
           cfg.maxPitch
         );
@@ -154,10 +155,12 @@ export class CameraController {
       }
     } else {
       // 自由第三人称鼠标控制：鼠标右移(dx > 0) 视角顺时针右转，即 yaw 减小
-      this.yaw = normalizeAngle(this.yaw - params.mouseDeltaX * cfg.mouseSensitivityX);
+      this.yaw = normalizeAngle(
+        this.yaw - params.mouseDeltaX * cfg.mouseSensitivityX * this.sensitivityScale
+      );
       // 鼠标上移(dy < 0) 抬头看天，即摄像机俯仰角减小
       this.pitch = clamp(
-        this.pitch + params.mouseDeltaY * cfg.mouseSensitivityY,
+        this.pitch + params.mouseDeltaY * cfg.mouseSensitivityY * this.sensitivityScale,
         cfg.minPitch,
         cfg.maxPitch
       );
@@ -243,6 +246,15 @@ export class CameraController {
       position: { x: camX, y: camY, z: camZ },
       lookAt: { x: lookX, y: lookY, z: lookZ },
     };
+  }
+
+  setSensitivityScale(scale: number): void {
+    if (!Number.isFinite(scale)) return;
+    this.sensitivityScale = clamp(scale, 0.3, 2.5);
+  }
+
+  getSensitivityScale(): number {
+    return this.sensitivityScale;
   }
 
   getYaw(): number {
