@@ -3,6 +3,21 @@
  */
 
 import type { CameraPose } from '../camera/CameraController';
+import {
+  ACTION_METADATA,
+  DEFAULT_BINDINGS,
+  DEFAULT_USER_SETTINGS,
+  NARAKA_SIDE_BINDINGS,
+  assignBindingWithSwap,
+  bindingsMatchPreset,
+  cloneUserSettings,
+  formatBindingLabel,
+  isMouseCode,
+  mouseButtonToCode,
+  type BindableAction,
+  type KeyBindings,
+  type UserSettings,
+} from '../config/keybindings';
 import { distanceXZ } from '../core/math';
 import type { BotMode, CombatEvent, CombatPhase, FighterId, FighterState, WorldSnapshot } from '../core/types';
 import { getDefaultWsUrl, type OnlineStateView } from '../net/OnlineClient';
@@ -14,6 +29,8 @@ export interface HudCallbacks {
   onOnlineJoinRoom?: (wsUrl: string, playerName: string, roomCode: string) => void;
   onOnlineQuickMatch?: (wsUrl: string, playerName: string) => void;
   onOnlineLeaveRoom?: () => void;
+  onSettingsChange?: (settings: UserSettings) => void;
+  onSettingsModalToggle?: (open: boolean) => void;
 }
 
 const PHASE_LABELS: Record<CombatPhase, { text: string; tone: '' | 'is-blue' | 'is-red' | 'is-warn' }> = {
@@ -91,6 +108,29 @@ export class HudController {
   private readonly inputWsUrl = document.getElementById('input-ws-url') as HTMLInputElement | null;
   private readonly inputRoomCode = document.getElementById('input-room-code') as HTMLInputElement | null;
 
+  private readonly settingsModal = document.getElementById('settings-modal');
+  private readonly settingsCombatList = document.getElementById('settings-combat-list');
+  private readonly settingsMovementList = document.getElementById('settings-movement-list');
+  private readonly btnPresetDefault = document.getElementById('btn-preset-default');
+  private readonly btnPresetNaraka = document.getElementById('btn-preset-naraka');
+  private readonly inputMouseSens = document.getElementById('input-mouse-sens') as HTMLInputElement | null;
+  private readonly valMouseSens = document.getElementById('val-mouse-sens');
+  private readonly settingsFeedback = document.getElementById('settings-feedback');
+
+  private readonly kbdMove = document.getElementById('kbd-move');
+  private readonly kbdSprint = document.getElementById('kbd-sprint');
+  private readonly kbdDodge = document.getElementById('kbd-dodge');
+  private readonly kbdLight = document.getElementById('kbd-light');
+  private readonly kbdHeavy = document.getElementById('kbd-heavy');
+  private readonly kbdParry = document.getElementById('kbd-parry');
+  private readonly kbdBlock = document.getElementById('kbd-block');
+  private readonly kbdLock = document.getElementById('kbd-lock');
+
+  private currentSettings: UserSettings = cloneUserSettings(DEFAULT_USER_SETTINGS);
+  private settingsOpen = false;
+  private listeningAction: BindableAction | null = null;
+  private suppressMouseFollowupUntilMs = 0;
+
   private readonly pillCamera = document.getElementById('pill-camera');
   private readonly pillPointer = document.getElementById('pill-pointer');
   private readonly pillAudio = document.getElementById('pill-audio');
@@ -156,6 +196,322 @@ export class HudController {
     document.getElementById('btn-leave-waiting')?.addEventListener('click', () => {
       this.callbacks.onOnlineLeaveRoom?.();
     });
+
+    // 设置与自定义键位弹窗事件绑定
+    document.getElementById('btn-open-settings')?.addEventListener('click', () => {
+      this.openSettingsModal();
+    });
+    document.getElementById('btn-open-settings-online')?.addEventListener('click', () => {
+      this.openSettingsModal();
+    });
+    document.getElementById('btn-close-settings')?.addEventListener('click', () => {
+      this.closeSettingsModal();
+    });
+    document.getElementById('btn-save-close-settings')?.addEventListener('click', () => {
+      this.closeSettingsModal();
+    });
+    this.settingsModal?.addEventListener('click', (event) => {
+      if (event.target === this.settingsModal && !this.listeningAction) {
+        this.closeSettingsModal();
+      }
+    });
+
+    this.btnPresetDefault?.addEventListener('click', () => {
+      this.applyBindingsPreset(DEFAULT_BINDINGS, '已切换为「默认键位」：F 振刀 / 按住 G 格挡');
+    });
+    this.btnPresetNaraka?.addEventListener('click', () => {
+      this.applyBindingsPreset(
+        NARAKA_SIDE_BINDINGS,
+        '已切换为「永劫侧键方案」：鼠标侧键2 (前进) 振刀 / 按住鼠标侧键1 (后退) 格挡'
+      );
+    });
+    document.getElementById('btn-reset-settings')?.addEventListener('click', () => {
+      this.cancelListening();
+      this.currentSettings = cloneUserSettings(DEFAULT_USER_SETTINGS);
+      this.renderSettingsModal();
+      this.applySettingsToHud(this.currentSettings);
+      this.setSettingsFeedback('已恢复所有默认键位与 1.00x 鼠标灵敏度。');
+      this.callbacks.onSettingsChange?.(cloneUserSettings(this.currentSettings));
+    });
+
+    this.inputMouseSens?.addEventListener('input', () => {
+      const val = Number.parseFloat(this.inputMouseSens?.value ?? '1');
+      if (!Number.isFinite(val)) return;
+      this.currentSettings.mouseSensitivity = Math.max(0.3, Math.min(2.5, val));
+      if (this.valMouseSens) {
+        this.valMouseSens.textContent = `${this.currentSettings.mouseSensitivity.toFixed(2)}x`;
+      }
+      this.callbacks.onSettingsChange?.(cloneUserSettings(this.currentSettings));
+    });
+
+    this.settingsModal?.addEventListener('click', (event) => {
+      const btn = (event.target as HTMLElement).closest<HTMLButtonElement>('.binding-btn');
+      const action = btn?.dataset.action as BindableAction | undefined;
+      if (!action) return;
+      event.stopPropagation();
+      if (this.listeningAction === action) {
+        this.cancelListening();
+        this.setSettingsFeedback('已取消键位录入。');
+        return;
+      }
+      this.startListening(action);
+    });
+  }
+
+  private readonly handleCaptureKeyDown = (event: KeyboardEvent): void => {
+    if (!this.settingsOpen) return;
+    if (!this.listeningAction) {
+      if (event.code === 'Escape') {
+        event.preventDefault();
+        this.closeSettingsModal();
+      }
+      return;
+    }
+
+    event.preventDefault();
+    event.stopPropagation();
+
+    if (event.code === 'Escape') {
+      this.cancelListening();
+      this.setSettingsFeedback('已取消键位录入。');
+      return;
+    }
+
+    this.commitCapturedBinding(this.listeningAction, event.code);
+  };
+
+  private readonly handleCaptureMouseDown = (event: MouseEvent): void => {
+    if (!this.settingsOpen || !this.listeningAction) return;
+
+    const code = mouseButtonToCode(event.button);
+    if (!code) return;
+
+    event.preventDefault();
+    event.stopPropagation();
+
+    this.suppressMouseFollowupUntilMs = performance.now() + 350;
+    this.commitCapturedBinding(this.listeningAction, code);
+  };
+
+  private readonly handleCaptureSuppress = (event: MouseEvent): void => {
+    if (!this.settingsOpen) return;
+    if (!this.listeningAction && performance.now() >= this.suppressMouseFollowupUntilMs) {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+  };
+
+  private readonly handleCaptureClick = (event: MouseEvent): void => {
+    if (!this.settingsOpen) return;
+    if (performance.now() < this.suppressMouseFollowupUntilMs) {
+      event.preventDefault();
+      event.stopPropagation();
+      this.suppressMouseFollowupUntilMs = 0;
+    }
+  };
+
+  private startListening(action: BindableAction): void {
+    this.listeningAction = action;
+    this.renderSettingsModal();
+    const meta = ACTION_METADATA.find((m) => m.action === action);
+    this.setSettingsFeedback(
+      `正在录入「${meta?.label ?? action}」：请按下任意键盘按键或鼠标按键/侧键（按 ESC 取消）…`
+    );
+  }
+
+  private cancelListening(): void {
+    if (this.listeningAction === null) return;
+    this.listeningAction = null;
+    this.renderSettingsModal();
+  }
+
+  private commitCapturedBinding(action: BindableAction, code: string): void {
+    const prevBindings = this.currentSettings.bindings;
+    const swappedWith = (Object.keys(prevBindings) as BindableAction[]).find(
+      (k) => k !== action && prevBindings[k] === code
+    );
+
+    const nextBindings = assignBindingWithSwap(prevBindings, action, code);
+    this.currentSettings = {
+      ...this.currentSettings,
+      bindings: nextBindings,
+    };
+    this.listeningAction = null;
+    this.renderSettingsModal();
+    this.applySettingsToHud(this.currentSettings);
+
+    const actionLabel = ACTION_METADATA.find((m) => m.action === action)?.label ?? action;
+    const keyLabel = formatBindingLabel(code);
+    if (isMouseCode(code)) {
+      this.suppressMouseFollowupUntilMs = performance.now() + 350;
+    }
+    if (swappedWith) {
+      const otherLabel = ACTION_METADATA.find((m) => m.action === swappedWith)?.label ?? swappedWith;
+      this.setSettingsFeedback(`已将「${actionLabel}」设为 ${keyLabel}，并与「${otherLabel}」自动互换。`);
+    } else {
+      this.setSettingsFeedback(`已将「${actionLabel}」设为 ${keyLabel}（自动保存）。`);
+    }
+
+    this.callbacks.onSettingsChange?.(cloneUserSettings(this.currentSettings));
+  }
+
+  private applyBindingsPreset(preset: KeyBindings, message: string): void {
+    this.cancelListening();
+    this.currentSettings = {
+      ...this.currentSettings,
+      bindings: { ...preset },
+    };
+    this.renderSettingsModal();
+    this.applySettingsToHud(this.currentSettings);
+    this.setSettingsFeedback(message);
+    this.callbacks.onSettingsChange?.(cloneUserSettings(this.currentSettings));
+  }
+
+  private setSettingsFeedback(text: string): void {
+    if (this.settingsFeedback) {
+      this.settingsFeedback.textContent = text;
+    }
+  }
+
+  setSettings(settings: UserSettings): void {
+    this.currentSettings = cloneUserSettings(settings);
+    this.applySettingsToHud(this.currentSettings);
+    if (this.settingsOpen) {
+      this.renderSettingsModal();
+    }
+  }
+
+  openSettingsModal(): void {
+    if (this.settingsOpen) return;
+    this.closePvpModal();
+    this.settingsOpen = true;
+    this.listeningAction = null;
+    this.renderSettingsModal();
+    this.settingsModal?.classList.remove('is-hidden');
+
+    window.addEventListener('keydown', this.handleCaptureKeyDown, { capture: true });
+    window.addEventListener('mousedown', this.handleCaptureMouseDown, { capture: true });
+    window.addEventListener('mouseup', this.handleCaptureSuppress, { capture: true });
+    window.addEventListener('auxclick', this.handleCaptureSuppress, { capture: true });
+    window.addEventListener('contextmenu', this.handleCaptureSuppress, { capture: true });
+    window.addEventListener('click', this.handleCaptureClick, { capture: true });
+
+    this.callbacks.onSettingsModalToggle?.(true);
+  }
+
+  closeSettingsModal(): void {
+    if (!this.settingsOpen) return;
+    this.settingsOpen = false;
+    this.listeningAction = null;
+    this.suppressMouseFollowupUntilMs = 0;
+    this.settingsModal?.classList.add('is-hidden');
+
+    window.removeEventListener('keydown', this.handleCaptureKeyDown, { capture: true });
+    window.removeEventListener('mousedown', this.handleCaptureMouseDown, { capture: true });
+    window.removeEventListener('mouseup', this.handleCaptureSuppress, { capture: true });
+    window.removeEventListener('auxclick', this.handleCaptureSuppress, { capture: true });
+    window.removeEventListener('contextmenu', this.handleCaptureSuppress, { capture: true });
+    window.removeEventListener('click', this.handleCaptureClick, { capture: true });
+
+    this.callbacks.onSettingsModalToggle?.(false);
+  }
+
+  isSettingsOpen(): boolean {
+    return this.settingsOpen;
+  }
+
+  private renderSettingsModal(): void {
+    const { bindings, mouseSensitivity } = this.currentSettings;
+
+    this.btnPresetDefault?.classList.toggle('is-active', bindingsMatchPreset(bindings, DEFAULT_BINDINGS));
+    this.btnPresetNaraka?.classList.toggle('is-active', bindingsMatchPreset(bindings, NARAKA_SIDE_BINDINGS));
+
+    if (this.inputMouseSens) {
+      this.inputMouseSens.value = mouseSensitivity.toFixed(2);
+    }
+    if (this.valMouseSens) {
+      this.valMouseSens.textContent = `${mouseSensitivity.toFixed(2)}x`;
+    }
+
+    const renderGroup = (container: HTMLElement | null, category: 'combat' | 'movement') => {
+      if (!container) return;
+      const items = ACTION_METADATA.filter((m) => m.category === category);
+      container.innerHTML = items
+        .map((meta) => {
+          const isListening = this.listeningAction === meta.action;
+          const labelText = isListening
+            ? '请按键 / 侧键…'
+            : formatBindingLabel(bindings[meta.action]);
+          const fallbackHint =
+            meta.secondaryCodes && meta.secondaryCodes.length > 0
+              ? `<span class="binding-sub">备用：${meta.secondaryCodes
+                  .map((c) => formatBindingLabel(c, true))
+                  .join(' / ')}</span>`
+              : '';
+          return `<div class="binding-row">
+            <div class="binding-label"><span>${meta.label}</span>${fallbackHint}</div>
+            <button type="button" class="binding-btn${isListening ? ' is-listening' : ''}" data-action="${meta.action}">${labelText}</button>
+          </div>`;
+        })
+        .join('');
+    };
+
+    renderGroup(this.settingsCombatList, 'combat');
+    renderGroup(this.settingsMovementList, 'movement');
+  }
+
+  applySettingsToHud(settings: UserSettings): void {
+    const b = settings.bindings;
+    const usedPrimaries = new Set(Object.values(b));
+
+    if (this.kbdMove) {
+      const moveCodes = [b.moveForward, b.moveLeft, b.moveBackward, b.moveRight];
+      if (
+        moveCodes[0] === 'KeyW' &&
+        moveCodes[1] === 'KeyA' &&
+        moveCodes[2] === 'KeyS' &&
+        moveCodes[3] === 'KeyD'
+      ) {
+        this.kbdMove.textContent = 'WASD';
+      } else {
+        this.kbdMove.textContent = moveCodes.map((c) => formatBindingLabel(c, true)).join('/');
+      }
+    }
+    if (this.kbdSprint) {
+      this.kbdSprint.textContent = formatBindingLabel(b.sprint, true);
+    }
+    if (this.kbdDodge) {
+      this.kbdDodge.textContent = formatBindingLabel(b.dodge, true);
+    }
+    if (this.kbdLight) {
+      const primary = formatBindingLabel(b.lightAttack, true);
+      const showFallback = b.lightAttack !== 'KeyJ' && !usedPrimaries.has('KeyJ');
+      this.kbdLight.textContent = showFallback ? `${primary} / J` : primary;
+    }
+    if (this.kbdHeavy) {
+      const primary = formatBindingLabel(b.heavyAttack, true);
+      const showFallback = b.heavyAttack !== 'KeyK' && !usedPrimaries.has('KeyK');
+      this.kbdHeavy.textContent = showFallback ? `按住${primary} / K` : `按住 ${primary}`;
+    }
+    if (this.kbdParry) {
+      this.kbdParry.textContent = formatBindingLabel(b.parry, true);
+    }
+    if (this.kbdBlock) {
+      this.kbdBlock.textContent = `按住 ${formatBindingLabel(b.block, true)}`;
+    }
+    if (this.kbdLock) {
+      const primary = formatBindingLabel(b.lockOn, true);
+      const showFallback = b.lockOn !== 'KeyQ' && !usedPrimaries.has('KeyQ');
+      this.kbdLock.textContent = showFallback ? `${primary} / Q` : primary;
+    }
+    if (this.pointerBanner) {
+      const lightLabel = formatBindingLabel(b.lightAttack, true);
+      const heavyLabel = formatBindingLabel(b.heavyAttack, true);
+      const parryLabel = formatBindingLabel(b.parry, true);
+      const blockLabel = formatBindingLabel(b.block, true);
+      this.pointerBanner.textContent = `点击擂台锁定鼠标视角（${lightLabel}白攻 / 按住${heavyLabel}蓝霸体 / ${parryLabel}振刀 / 按住${blockLabel}格挡）`;
+    }
   }
 
   private getWsUrlValue(): string {
