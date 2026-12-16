@@ -126,6 +126,7 @@ export class WorldSimulation {
       comboWindowRemaining: 0,
       comboQueued: false,
       dodgeCooldown: 0,
+      isDodgeInvincible: false,
       dodgeDir: { x: 0, z: isPlayer ? 1 : -1 },
       impulseDir: { x: 0, z: 0 },
       impulseSpeed: 0,

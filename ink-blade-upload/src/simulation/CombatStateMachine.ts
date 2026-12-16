@@ -15,6 +15,7 @@ import {
   clamp,
   distanceXZ,
   forwardFromYaw,
+  moveAngleTowards,
   normalizeXZ,
   rightFromYaw,
   type Vec2XZ,
@@ -115,6 +116,7 @@ export class CombatStateMachine {
       fighter.velocity.z = 0;
       fighter.speed = 0;
       fighter.hasHyperArmor = false;
+      fighter.isDodgeInvincible = false;
       fighter.attackSubPhase = 'none';
       return;
     }
@@ -132,10 +134,11 @@ export class CombatStateMachine {
     // 4. 应用攻击前踏 / 闪避 / 击退的纯逻辑位移
     this.applyCombatMotion(fighter, dt);
 
-    // 5. 更新体力与架势恢复
+    // 5. 更新体力与架势恢复（攻击、格挡、闪避与冲刺期间不恢复体力）
     const isSpendingStamina =
       fighter.combatPhase === 'block' ||
       fighter.combatPhase === 'dodge' ||
+      isAttackPhase(fighter.combatPhase) ||
       (fighter.combatPhase === 'neutral' && fighter.locomotion === 'sprint');
 
     this.stamina.tickRegen(fighter, dt, !isSpendingStamina);
@@ -328,6 +331,7 @@ export class CombatStateMachine {
       fighter.phaseTime += dt;
       fighter.attackSubPhase = 'none';
       fighter.hasHyperArmor = false;
+      fighter.isDodgeInvincible = false;
       fighter.chargeRatio = 0;
       fighter.chargeReady = false;
       return;
@@ -335,13 +339,16 @@ export class CombatStateMachine {
 
     fighter.phaseTime += dt;
 
-    // 1. 蓝色蓄力读条推进（跨过最短蓄力阈值瞬间派发一次 chargeReady 音效与闪光事件）
+    // 1. 蓝色蓄力读条推进：
+    //    - 达到 hyperArmorStartSec (0.18s) 提前获得蓝色霸体（可硬顶白攻反制，但尚不可释放）
+    //    - 达到 minReleaseSec (0.32s) 解锁释放并派发一次 chargeReady 提示
     if (phase === 'heavyCharge') {
       const cfg = GAME_CONFIG.combat.heavyCharge;
       const wasReady = fighter.chargeReady;
+      fighter.isDodgeInvincible = false;
       fighter.chargeRatio = clamp(fighter.phaseTime / cfg.minReleaseSec, 0, 1);
+      fighter.hasHyperArmor = fighter.phaseTime >= cfg.hyperArmorStartSec;
       fighter.chargeReady = fighter.phaseTime >= cfg.minReleaseSec;
-      fighter.hasHyperArmor = fighter.chargeReady;
       fighter.attackSubPhase = 'startup';
 
       if (!wasReady && fighter.chargeReady) {
@@ -446,7 +453,18 @@ export class CombatStateMachine {
       return;
     }
 
-    // 5. 其他定长状态（parryRecovery / parryCounterReady / dodge / hitstun / parriedStun）
+    // 5. 闪避无敌帧窗口精确维护（前 invincibleSec=0.14s 免疫白攻，超时立即恢复受击判定）
+    if (phase === 'dodge') {
+      fighter.isDodgeInvincible = fighter.phaseTime < GAME_CONFIG.combat.dodge.invincibleSec;
+      if (fighter.phaseTime >= fighter.phaseDuration) {
+        this.enterNeutral(fighter);
+      }
+      return;
+    }
+
+    fighter.isDodgeInvincible = false;
+
+    // 6. 其他定长状态（parryRecovery / parryCounterReady / hitstun / parriedStun）
     if (fighter.phaseDuration > 0 && fighter.phaseTime >= fighter.phaseDuration) {
       this.enterNeutral(fighter);
     }
@@ -529,6 +547,7 @@ export class CombatStateMachine {
     fighter.attackSubPhase = 'none';
     fighter.attackHasResolvedHit = false;
     fighter.hasHyperArmor = false;
+    fighter.isDodgeInvincible = false;
     fighter.chargeRatio = 0;
     fighter.chargeReady = false;
     fighter.comboQueued = false;
@@ -541,6 +560,7 @@ export class CombatStateMachine {
     fighter.phaseDuration = 0;
     fighter.attackSubPhase = 'none';
     fighter.hasHyperArmor = false;
+    fighter.isDodgeInvincible = false;
     fighter.chargeRatio = 0;
     fighter.chargeReady = false;
     fighter.comboQueued = false;
@@ -555,13 +575,15 @@ export class CombatStateMachine {
     tick: number,
     events: CombatEvent[]
   ): void {
-    this.orientTowardTargetIfClose(fighter, target, 4.8);
+    const assist = GAME_CONFIG.combat.attackAssist;
+    this.orientTowardTargetIfClose(fighter, target, assist.blueAssistRange, assist.blueMaxTurnRad);
     fighter.combatPhase = 'heavyCharge';
     fighter.phaseTime = 0;
     fighter.phaseDuration = GAME_CONFIG.combat.heavyCharge.maxChargeSec;
     fighter.attackSubPhase = 'startup';
     fighter.attackHasResolvedHit = false;
     fighter.hasHyperArmor = false;
+    fighter.isDodgeInvincible = false;
     fighter.chargeRatio = 0;
     fighter.chargeReady = false;
     fighter.comboQueued = false;
@@ -582,7 +604,8 @@ export class CombatStateMachine {
     tick: number,
     events: CombatEvent[]
   ): void {
-    this.orientTowardTargetIfClose(fighter, target, 5.2);
+    const assist = GAME_CONFIG.combat.attackAssist;
+    this.orientTowardTargetIfClose(fighter, target, assist.blueAssistRange, assist.blueMaxTurnRad);
     const spec = GAME_CONFIG.combat.attacks.heavyRelease;
     fighter.combatPhase = 'heavyRelease';
     fighter.phaseTime = 0;
@@ -590,6 +613,7 @@ export class CombatStateMachine {
     fighter.attackSubPhase = 'startup';
     fighter.attackHasResolvedHit = false;
     fighter.hasHyperArmor = true;
+    fighter.isDodgeInvincible = false;
     fighter.chargeRatio = 1;
     fighter.chargeReady = true;
     fighter.comboStep = 0;
@@ -612,7 +636,7 @@ export class CombatStateMachine {
     target: FighterState | null,
     tick: number,
     events: CombatEvent[]
-  ): void {
+  ): boolean {
     let nextPhase: 'lightAttack1' | 'lightAttack2' | 'lightAttack3' = 'lightAttack1';
     if (
       fighter.combatPhase === 'lightAttack1' ||
@@ -630,14 +654,27 @@ export class CombatStateMachine {
       nextPhase = 'lightAttack3';
     }
 
-    this.orientTowardTargetIfClose(fighter, target, 4.5);
     const spec = GAME_CONFIG.combat.attacks[nextPhase];
+
+    // 白攻起手体力校验与统一单次扣费（命中、格挡、落空均扣除一次，绝不重复扣费或绕过）
+    if (spec.staminaCost > 0) {
+      if (!this.stamina.canAfford(fighter, spec.staminaCost)) {
+        fighter.comboQueued = false;
+        return false;
+      }
+      this.stamina.spend(fighter, spec.staminaCost);
+    }
+
+    const assist = GAME_CONFIG.combat.attackAssist;
+    this.orientTowardTargetIfClose(fighter, target, assist.whiteAssistRange, assist.whiteMaxTurnRad);
+
     fighter.combatPhase = nextPhase;
     fighter.phaseTime = 0;
     fighter.phaseDuration = spec.startupSec + spec.activeSec + spec.recoverySec;
     fighter.attackSubPhase = 'startup';
     fighter.attackHasResolvedHit = false;
     fighter.hasHyperArmor = false;
+    fighter.isDodgeInvincible = false;
     fighter.chargeRatio = 0;
     fighter.chargeReady = false;
     fighter.comboQueued = false;
@@ -652,6 +689,7 @@ export class CombatStateMachine {
       position: { ...fighter.position },
       detail: nextPhase,
     });
+    return true;
   }
 
   tryStartParry(
@@ -664,13 +702,15 @@ export class CombatStateMachine {
       return false;
     }
 
-    this.orientTowardTargetIfClose(fighter, target, 5.5);
+    const assist = GAME_CONFIG.combat.attackAssist;
+    this.orientTowardTargetIfClose(fighter, target, assist.parryAssistRange, assist.parryMaxTurnRad);
     fighter.combatPhase = 'parryActive';
     fighter.phaseTime = 0;
     fighter.phaseDuration = GAME_CONFIG.combat.parry.activeWindowSec;
     fighter.attackSubPhase = 'active';
     fighter.attackHasResolvedHit = false;
     fighter.hasHyperArmor = false;
+    fighter.isDodgeInvincible = false;
     fighter.chargeRatio = 0;
     fighter.chargeReady = false;
     fighter.comboQueued = false;
@@ -723,6 +763,7 @@ export class CombatStateMachine {
     fighter.phaseTime = 0;
     fighter.phaseDuration = cfg.moveSec + cfg.recoverySec;
     fighter.dodgeCooldown = cfg.moveSec + cfg.recoverySec + cfg.cooldownSec;
+    fighter.isDodgeInvincible = cfg.invincibleSec > 0;
     fighter.dodgeDir = dodgeDir;
     fighter.facing = yawFromDirection(dodgeDir.x, dodgeDir.z);
     fighter.attackSubPhase = 'none';
@@ -792,6 +833,7 @@ export class CombatStateMachine {
     victim.attackSubPhase = 'none';
     victim.attackHasResolvedHit = false;
     victim.hasHyperArmor = false;
+    victim.isDodgeInvincible = false;
     victim.chargeRatio = 0;
     victim.chargeReady = false;
     victim.comboStep = 0;
@@ -832,6 +874,7 @@ export class CombatStateMachine {
     victim.attackSubPhase = 'none';
     victim.attackHasResolvedHit = false;
     victim.hasHyperArmor = false;
+    victim.isDodgeInvincible = false;
     victim.chargeRatio = 0;
     victim.chargeReady = false;
     victim.comboStep = 0;
@@ -867,18 +910,25 @@ export class CombatStateMachine {
     fighter.bufferedActionTimer = 0;
   }
 
+  /**
+   * 有限角度的出招辅助转向：
+   * - 仅在 assistRange 内生效，且单次起手最大转向不超过 maxTurnRad（例如白攻 45°）
+   * - 避免攻击瞬间 180° 甩头锁死对手，让侧向走位与绕背真正影响命中
+   */
   private orientTowardTargetIfClose(
     fighter: FighterState,
     target: FighterState | null,
-    assistRange: number
+    assistRange: number,
+    maxTurnRad: number
   ): void {
     if (!target) return;
     const dist = distanceXZ(fighter.position, target.position);
-    if (fighter.lockedTargetId === target.id || dist <= assistRange) {
+    if (dist <= assistRange) {
       const dx = target.position.x - fighter.position.x;
       const dz = target.position.z - fighter.position.z;
       if (dx * dx + dz * dz > 1e-6) {
-        fighter.facing = yawFromDirection(dx, dz);
+        const desiredYaw = yawFromDirection(dx, dz);
+        fighter.facing = moveAngleTowards(fighter.facing, desiredYaw, maxTurnRad);
       }
     }
   }

@@ -39,6 +39,12 @@ export class AttackSystem {
     if (attacker.attackHasResolvedHit) return false;
     if (defender.combatPhase === 'defeated') return false;
 
+    // V1.1 闪避无敌帧（前 0.14s）：免疫白色普通攻击的伤害、硬直与击退；
+    // 蓝攻、振刀等特殊机制与破防保护规则严格保持独立
+    if (spec.tier === 'white' && defender.isDodgeInvincible) {
+      return false;
+    }
+
     if (this.checkGeometryHit(attacker, defender.position, defender.radius, spec.range, spec.arcHalfAngle)) {
       return true;
     }
@@ -70,8 +76,8 @@ export class AttackSystem {
       return false;
     }
 
-    // 极贴身时直接视为在挥砍覆盖区内
-    if (dist <= attacker.radius + defenderRadius + 0.15) {
+    // 仅在双方中心几乎重叠（<= 0.35m）时豁免扇形角度，保证贴身侧移与绕背切实受攻击角度约束
+    if (dist <= 0.35) {
       return true;
     }
 

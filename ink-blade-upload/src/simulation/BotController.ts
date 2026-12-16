@@ -200,8 +200,8 @@ export class BotController {
         cmd.lightAttackPressed = true;
         this.comboTargetHits = 2;
         this.comboHitsSent = 1;
-        this.comboClickCooldown = 0.28;
-        this.enterPlan('whiteCombo', 0.85);
+        this.comboClickCooldown = 0.32;
+        this.enterPlan('whiteCombo', 0.95);
       }
       return cmd;
     }
@@ -263,10 +263,14 @@ export class BotController {
     if (this.plan === 'whiteCombo') {
       if (dist > 2.75 && bot.combatPhase === 'neutral') {
         cmd.moveForward = 1;
-      } else if (this.comboHitsSent < this.comboTargetHits && this.comboClickCooldown <= 0) {
+      } else if (
+        this.comboHitsSent < this.comboTargetHits &&
+        this.comboClickCooldown <= 0 &&
+        bot.stamina >= 10
+      ) {
         cmd.lightAttackPressed = true;
         this.comboHitsSent += 1;
-        this.comboClickCooldown = 0.29;
+        this.comboClickCooldown = this.comboHitsSent === 1 ? 0.31 : 0.37;
       }
       if (this.planTimer <= 0 || this.comboHitsSent >= this.comboTargetHits) {
         if (bot.combatPhase === 'neutral') {
